@@ -1,0 +1,15 @@
+{
+  "root": true,
+  "parser": "@typescript-eslint/parser", // 解析 TypeScript
+  "extends": [
+    "next/core-web-vitals",
+    "eslint:recommended",
+    "plugin:@typescript-eslint/recommended", // TypeScript 規範
+    "plugin:prettier/recommended" // Prettier 規範
+  ],
+  "plugins": ["@typescript-eslint", "prettier"],
+  "rules": {
+    "prettier/prettier": "error" // 確保 Prettier 的規則會被檢查
+    // "@typescript-eslint/no-unused-vars": "warn" // 範例規則: 檢查未使用的變數
+  }
+}

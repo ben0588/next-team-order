@@ -12,6 +12,7 @@ export interface Settings {
   deadline: string;
   status: boolean; // true = 開放點餐, false = 已截止
   maintenanceMode: boolean; // true = 維護中
+  maintenanceEndTime: string; // 預計網站維護完成時間
   isOpen: boolean; // 計算屬性：status && !maintenanceMode
   accessCode: string; // Pin Code 用於私人社團鎖
 }
@@ -19,6 +20,7 @@ export interface Settings {
 export interface MenuItem {
   id: string;
   name: string;
+  description: string; // 產品描述，例如 "微辣", "含花生", "素食"
   price: number;
   imageUrl: string;
   category: string;
@@ -146,6 +148,7 @@ class GoogleSheetService {
         deadline: settingsMap["deadline"] || "",
         status,
         maintenanceMode,
+        maintenanceEndTime: settingsMap["maintenance_end_time"] || "",
         isOpen,
         accessCode: settingsMap["access_code"] || "",
       };
@@ -168,6 +171,7 @@ class GoogleSheetService {
       deadline: "",
       status: false,
       maintenanceMode: true,
+      maintenanceEndTime: "",
       isOpen: false,
       accessCode: "",
     };
@@ -191,6 +195,7 @@ class GoogleSheetService {
       return rows.map((row: GoogleSpreadsheetRow) => ({
         id: row.get("id") || "",
         name: row.get("name") || "",
+        description: row.get("description") || "",
         price: Number(row.get("price")) || 0,
         imageUrl: row.get("image_url") || "",
         category: row.get("category") || "",

@@ -67,6 +67,52 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // 檢查是否已有相同用戶+相同品項的訂單（訂單合併功能）
+    const existingOrder = storeData.orders.find(
+      (order) =>
+        order.userName === user_name &&
+        order.itemId === item_id &&
+        order.deviceId === device_id,
+    );
+
+    if (existingOrder) {
+      // 合併訂單：更新數量和總價
+      const newQuantity = existingOrder.quantity + quantity;
+      const newTotalPrice = menuItem.price * newQuantity;
+
+      const updatedOrder = await googleSheetService.updateOrder(
+        existingOrder.id,
+        device_id,
+        {
+          quantity: newQuantity,
+          // 保留原訂單的備註
+        },
+      );
+
+      if (!updatedOrder) {
+        return NextResponse.json(
+          { error: "Failed to merge order" },
+          { status: 500 },
+        );
+      }
+
+      return NextResponse.json(
+        {
+          success: true,
+          merged: true,
+          order: {
+            id: updatedOrder.id,
+            user_name: updatedOrder.userName,
+            item_name: updatedOrder.itemName,
+            quantity: updatedOrder.quantity,
+            total_price: newTotalPrice,
+            created_at: updatedOrder.createdAt,
+          },
+        },
+        { status: 200 },
+      );
+    }
+
     // 計算總價
     const totalPrice = menuItem.price * quantity;
 

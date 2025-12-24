@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
+import Image from "next/image";
 import {
   ShoppingBag,
   Megaphone,
@@ -11,181 +12,485 @@ import {
   CheckCircle2,
   Clock,
   ThumbsUp,
+  Loader2,
+  Copy,
+  Trash2,
+  Lock,
+  Pencil,
 } from "lucide-react";
+import { useStoreData } from "@/hooks/useStoreData";
+import type { MenuItem, Order } from "@/lib/google-sheet";
+import Swal from "sweetalert2";
+import { toast, ToastContainer } from "react-toastify";
+import "react-toastify/dist/ReactToastify.css";
+import Confetti from "react-confetti";
 
-// --- 1. 模擬資料 (Mock Data) ---
-const MOCK_MENU = [
-  {
-    id: 1,
-    name: "招牌厚切炸豬排飯",
-    price: 120,
-    img: "https://images.unsplash.com/photo-1544025162-d76690b6d012?auto=format&fit=crop&q=80&w=600",
-    tag: "店長推薦",
-  },
-  {
-    id: 2,
-    name: "泰式打拋豬肉飯",
-    price: 110,
-    img: "https://images.unsplash.com/photo-1596797038530-2c107229654b?auto=format&fit=crop&q=80&w=600",
-    tag: "微辣",
-  },
-  {
-    id: 3,
-    name: "清爽嫩雞胸沙拉",
-    price: 130,
-    img: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&q=80&w=600",
-    tag: "健康",
-  },
-  { id: 4, name: "古早味紅茶", price: 30, img: null, tag: "" }, // 測試無圖片樣式
-  {
-    id: 5,
-    name: "日式唐揚雞塊 (單點)",
-    price: 80,
-    img: "https://images.unsplash.com/photo-1626082927389-6cd097cdc6ec?auto=format&fit=crop&q=80&w=600",
-    tag: "熱銷",
-  },
-];
+// --- 生成 UUID ---
+function generateUUID(): string {
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
 
-const INITIAL_ORDERS = [
-  {
-    id: 101,
-    name: "Alex",
-    itemId: 1,
-    itemName: "招牌厚切炸豬排飯",
-    price: 120,
-    note: "飯一半",
-  },
-  {
-    id: 102,
-    name: "Sarah",
-    itemId: 3,
-    itemName: "清爽嫩雞胸沙拉",
-    price: 130,
-    note: "醬分開",
-  },
-  {
-    id: 103,
-    name: "John",
-    itemId: 4,
-    itemName: "古早味紅茶",
-    price: 30,
-    note: "半糖少冰",
-  },
-  {
-    id: 104,
-    name: "Mike",
-    itemId: 2,
-    itemName: "泰式打拋豬肉飯",
-    price: 110,
-    note: "",
-  },
-];
-
-const FREE_SHIPPING_THRESHOLD = 1000;
-
-// --- 2. 主元件 (Main Component) ---
+// --- 主元件 (Main Component) ---
 export default function TeamOrderPage() {
+  // --- Data Fetching (SWR) ---
+  const { data, isLoading, isError, mutate } = useStoreData();
+
   // --- State Management ---
-  const [isOpenStatus, setIsOpenStatus] = useState(true); // 餐廳狀態
-  const [orders, setOrders] = useState(INITIAL_ORDERS);
   const [userName, setUserName] = useState("");
+  const [deviceId, setDeviceId] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [selectedItem, setSelectedItem] = useState<
-    (typeof MOCK_MENU)[0] | null
-  >(null);
+  const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
+
+  // Access Code 驗證
+  const [isVerified, setIsVerified] = useState(false);
+  const [accessCodeInput, setAccessCodeInput] = useState("");
+  const [accessCodeError, setAccessCodeError] = useState("");
+
+  // 編輯訂單模式
+  const [editingOrder, setEditingOrder] = useState<Order | null>(null);
 
   // 表單狀態
   const [formNote, setFormNote] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false); // 防止 Race Condition
+  const [formQuantity, setFormQuantity] = useState(1);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // 慶祝動畫狀態
+  const [hasCelebrated, setHasCelebrated] = useState(false);
+  const [showConfetti, setShowConfetti] = useState(false);
+  const [windowSize, setWindowSize] = useState({ width: 0, height: 0 });
+  const [shouldAnimateCelebrate, setShouldAnimateCelebrate] = useState(false);
+  const prevIsGoalReachedRef = useRef(false);
 
   // --- Effects (LocalStorage) ---
   useEffect(() => {
+    // 載入使用者名稱
     const savedName = localStorage.getItem("teamorder_username");
     if (savedName) setUserName(savedName);
+
+    // 載入或生成 Device ID
+    let storedDeviceId = localStorage.getItem("teamorder_device_id");
+    if (!storedDeviceId) {
+      storedDeviceId = generateUUID();
+      localStorage.setItem("teamorder_device_id", storedDeviceId);
+    }
+    setDeviceId(storedDeviceId);
+
+    // 檢查 Access Code 驗證狀態
+    const verified = localStorage.getItem("teamorder_verified");
+    if (verified === "true") {
+      setIsVerified(true);
+    }
   }, []);
 
+  // --- 倒數計時邏輯 ---
+  const [remainingTime, setRemainingTime] = useState<string>("");
+
+  useEffect(() => {
+    if (!data?.settings?.deadline) return;
+
+    const calculateRemaining = () => {
+      const deadline = data.settings.deadline; // e.g., "12:00"
+      if (!deadline) {
+        setRemainingTime("");
+        return;
+      }
+
+      const [hours, minutes] = deadline.split(":").map(Number);
+
+      if (isNaN(hours) || isNaN(minutes)) {
+        setRemainingTime("");
+        return;
+      }
+
+      const now = new Date();
+      const target = new Date();
+      target.setHours(hours, minutes, 0, 0);
+
+      // 如果目標時間已過，可能是明天的時間（可選邏輯）
+      // 這裡假設截止時間是今天
+      const diffMs = target.getTime() - now.getTime();
+
+      if (diffMs <= 0) {
+        setRemainingTime("已截止");
+        return;
+      }
+
+      const diffMinutes = Math.floor(diffMs / (1000 * 60));
+      const diffHours = Math.floor(diffMinutes / 60);
+      const mins = diffMinutes % 60;
+
+      if (diffHours >= 1) {
+        setRemainingTime(`剩餘 ${diffHours} 小時 ${mins} 分`);
+      } else {
+        setRemainingTime(`剩餘 ${diffMinutes} 分鐘`);
+      }
+    };
+
+    // 初始計算
+    calculateRemaining();
+
+    // 每分鐘更新一次
+    const intervalId = setInterval(calculateRemaining, 60 * 1000);
+
+    return () => clearInterval(intervalId);
+  }, [data?.settings.deadline]);
+
   // --- Computed Values ---
-  const currentTotal = useMemo(
-    () => orders.reduce((acc, curr) => acc + curr.price, 0),
-    [orders],
-  );
-  const progressPercent = Math.min(
-    (currentTotal / FREE_SHIPPING_THRESHOLD) * 100,
-    100,
-  );
-  const remainingAmount = Math.max(FREE_SHIPPING_THRESHOLD - currentTotal, 0);
+  const currentTotal = data?.summary.totalAmount ?? 0;
+  const threshold = data?.settings.deliveryThreshold ?? 1000;
+  const progressPercent = Math.min((currentTotal / threshold) * 100, 100);
+  const remainingAmount = Math.max(threshold - currentTotal, 0);
+  const isOpenStatus = data?.settings.isOpen ?? false;
+  const isGoalReached = remainingAmount === 0;
+
+  // --- 獲取視窗大小 (for Confetti) ---
+  useEffect(() => {
+    const updateWindowSize = () => {
+      setWindowSize({ width: window.innerWidth, height: window.innerHeight });
+    };
+    updateWindowSize();
+    window.addEventListener("resize", updateWindowSize);
+    return () => window.removeEventListener("resize", updateWindowSize);
+  }, []);
+
+  // --- 達標慶祝動畫 Effect ---
+  useEffect(() => {
+    // 從 localStorage 讀取是否已慶祝過
+    const celebrated = localStorage.getItem("teamorder_celebrated");
+
+    // 檢測是否從「未達標」變成「達標」
+    const justReachedGoal = isGoalReached && !prevIsGoalReachedRef.current;
+
+    if (justReachedGoal && currentTotal > 0) {
+      // 達標時觸發進度條動畫
+      setShouldAnimateCelebrate(true);
+      // 1 秒後關閉動畫 class
+      setTimeout(() => setShouldAnimateCelebrate(false), 1000);
+
+      // 達標了，且還沒慶祝過
+      if (!celebrated && !hasCelebrated) {
+        setHasCelebrated(true);
+        setShowConfetti(true);
+        localStorage.setItem("teamorder_celebrated", "true");
+
+        // 5 秒後關閉彩帶動畫
+        setTimeout(() => {
+          setShowConfetti(false);
+        }, 5000);
+      } else if (celebrated && !hasCelebrated) {
+        // 已經慶祝過（從 localStorage 讀取），更新 state
+        setHasCelebrated(true);
+      }
+    } else if (!isGoalReached && currentTotal > 0) {
+      // 未達標，清除慶祝記錄（下次達標時可以再次慶祝）
+      if (celebrated) {
+        localStorage.removeItem("teamorder_celebrated");
+        setHasCelebrated(false);
+      }
+    }
+
+    // 更新 ref 以追蹤狀態變化
+    prevIsGoalReachedRef.current = isGoalReached;
+  }, [isGoalReached, hasCelebrated, currentTotal]);
+
+  // 分類菜單
+  const menu = data?.menu;
+  const menuByCategory = useMemo(() => {
+    if (!menu) return {};
+    return menu.reduce(
+      (acc, item) => {
+        const category = item.category || "其他";
+        if (!acc[category]) acc[category] = [];
+        acc[category].push(item);
+        return acc;
+      },
+      {} as Record<string, MenuItem[]>,
+    );
+  }, [menu]);
 
   // --- Handlers ---
-  const handleOpenModal = (item: (typeof MOCK_MENU)[0]) => {
+  const handleOpenModal = (item: MenuItem) => {
     if (!isOpenStatus) return; // 已截止不能點
     setSelectedItem(item);
     setFormNote("");
+    setFormQuantity(1);
     setIsModalOpen(true);
   };
 
-  const handlePlusOne = (order: (typeof INITIAL_ORDERS)[0]) => {
+  const handlePlusOne = (order: Order) => {
     if (!isOpenStatus) return;
-    const item = MOCK_MENU.find((m) => m.id === order.itemId);
+    const item = data?.menu.find((m) => m.id === order.itemId);
     if (item) {
       setSelectedItem(item);
       setFormNote(order.note); // 複製備註
+      setFormQuantity(order.quantity);
       setIsModalOpen(true);
+    } else {
+      alert("找不到對應的餐點，可能已下架");
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!userName.trim()) {
-      alert("請輸入您的尊姓大名！");
+      toast.error("請輸入您的尊姓大名！");
       return;
     }
+    if (!selectedItem) return;
 
-    // 模擬 API 請求 & Race Condition 防止
+    // 防止重複提交
     setIsSubmitting(true);
 
     // 儲存姓名到 LocalStorage
     localStorage.setItem("teamorder_username", userName);
 
-    // 模擬網路延遲 (1秒)
-    await new Promise((resolve) => setTimeout(resolve, 800));
+    const isEditing = !!editingOrder;
+    const itemName = selectedItem.name;
 
-    const newOrder = {
-      id: Date.now(),
-      name: userName,
-      itemId: selectedItem!.id,
-      itemName: selectedItem!.name,
-      price: selectedItem!.price,
-      note: formNote,
-    };
+    try {
+      // 如果是編輯模式
+      if (editingOrder) {
+        const response = await fetch(`/api/orders/${editingOrder.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            device_id: deviceId,
+            quantity: formQuantity,
+            note: formNote,
+          }),
+        });
 
-    setOrders([newOrder, ...orders]); // 新訂單插在最前面
-    setIsSubmitting(false);
-    setIsModalOpen(false);
+        if (!response.ok) {
+          const result = await response.json();
+          throw new Error(result.error || "更新訂單失敗");
+        }
+
+        setEditingOrder(null);
+      } else {
+        // 新增訂單
+        const response = await fetch("/api/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            user_name: userName,
+            item_id: selectedItem.id,
+            quantity: formQuantity,
+            note: formNote,
+            device_id: deviceId,
+          }),
+        });
+
+        if (!response.ok) {
+          const result = await response.json();
+          throw new Error(result.error || "送出訂單失敗");
+        }
+      }
+
+      // 成功後刷新資料
+      mutate();
+      setIsModalOpen(false);
+
+      // 顯示 Toast 提示
+      if (isEditing) {
+        toast.success("已更新訂單內容");
+      } else {
+        toast.success(`已點餐：${itemName}`);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "發生未知錯誤");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  // --- UI Components ---
+  // 編輯訂單
+  const handleEditOrder = (order: Order) => {
+    if (!isOpenStatus) return;
+    const item = data?.menu.find((m) => m.id === order.itemId);
+    if (item) {
+      setSelectedItem(item);
+      setFormNote(order.note);
+      setFormQuantity(order.quantity);
+      setEditingOrder(order);
+      setIsModalOpen(true);
+    }
+  };
 
-  return (
-    <div className="min-h-screen bg-gray-50 pb-20 font-sans text-gray-800 md:pb-10">
-      {/* 1. 頂部導航 (Sticky Header) */}
-      <header className="sticky top-0 z-40 border-b border-gray-200 bg-white/90 shadow-sm backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4">
-          <div className="flex items-center gap-2">
-            <div className="rounded-lg bg-orange-500 p-1.5 text-white">
-              <Utensils size={20} />
+  // 刪除訂單
+  const handleDeleteOrder = async (order: Order) => {
+    if (!isOpenStatus) return;
+
+    // 使用 SweetAlert2 確認彈窗
+    const result = await Swal.fire({
+      title: "確定要刪除嗎？",
+      text: `將刪除「${order.itemName}」這筆訂單`,
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonColor: "#ef4444",
+      cancelButtonColor: "#6b7280",
+      confirmButtonText: "確定刪除",
+      cancelButtonText: "取消",
+      reverseButtons: true,
+    });
+
+    if (!result.isConfirmed) return;
+
+    try {
+      const response = await fetch(
+        `/api/orders/${order.id}?device_id=${deviceId}`,
+        { method: "DELETE" },
+      );
+
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || "刪除訂單失敗");
+      }
+
+      mutate();
+      toast.success("已刪除該筆訂單");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "發生未知錯誤");
+    }
+  };
+
+  // Access Code 驗證
+  const handleVerifyAccessCode = () => {
+    if (!data?.settings.accessCode) {
+      // 如果沒有設定 access_code，直接通過
+      setIsVerified(true);
+      localStorage.setItem("teamorder_verified", "true");
+      return;
+    }
+
+    if (accessCodeInput === data.settings.accessCode) {
+      setIsVerified(true);
+      localStorage.setItem("teamorder_verified", "true");
+      setAccessCodeError("");
+    } else {
+      setAccessCodeError("密碼錯誤，請重新輸入");
+    }
+  };
+
+  // --- Loading State ---
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gray-50">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 size={32} className="animate-spin text-orange-500" />
+          <p className="text-sm text-gray-500">載入中...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // --- Error State ---
+  if (isError || !data) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gray-50">
+        <div className="text-center">
+          <p className="text-lg font-medium text-gray-900">無法載入店家資料</p>
+          <p className="mt-1 text-sm text-gray-500">請稍後再試</p>
+          <button
+            onClick={() => mutate()}
+            className="mt-4 rounded-lg bg-orange-500 px-4 py-2 text-sm font-medium text-white hover:bg-orange-600"
+          >
+            重新載入
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const { settings, orders } = data;
+
+  // --- Access Code 驗證頁面 ---
+  if (settings.accessCode && !isVerified) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gray-50 p-4">
+        <div className="w-full max-w-sm rounded-2xl bg-white p-8 shadow-lg">
+          <div className="mb-6 text-center">
+            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-orange-100">
+              <Lock size={32} className="text-orange-500" />
             </div>
-            <h1 className="text-xl font-bold tracking-tight text-gray-900">
-              TeamOrder
-            </h1>
+            <h1 className="text-2xl font-bold text-gray-900">私人團購</h1>
+            <p className="mt-2 text-sm text-gray-500">
+              請輸入存取密碼以查看菜單
+            </p>
           </div>
 
-          {/* 狀態切換開關 (模擬後台設定) */}
-          <button
-            onClick={() => setIsOpenStatus(!isOpenStatus)}
-            className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${
+          <div className="space-y-4">
+            <div>
+              <input
+                type="password"
+                value={accessCodeInput}
+                onChange={(e) => setAccessCodeInput(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleVerifyAccessCode()}
+                placeholder="請輸入密碼"
+                className="w-full rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-center text-lg tracking-widest outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500"
+                autoFocus
+              />
+              {accessCodeError && (
+                <p className="mt-2 text-center text-sm text-red-500">
+                  {accessCodeError}
+                </p>
+              )}
+            </div>
+
+            <button
+              onClick={handleVerifyAccessCode}
+              className="w-full rounded-lg bg-orange-500 py-3 font-bold text-white transition-colors hover:bg-orange-600"
+            >
+              進入團購
+            </button>
+          </div>
+
+          <p className="mt-6 text-center text-xs text-gray-400">
+            如忘記密碼，請聯繫團主取得
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // --- UI Render ---
+  return (
+    <div className="relative min-h-screen overflow-x-hidden bg-gray-50 pb-20 font-sans text-gray-800 md:pb-10">
+      {/* ✨ 慶祝彩帶動畫 ✨ */}
+      {showConfetti && (
+        <Confetti
+          width={windowSize.width}
+          height={windowSize.height}
+          recycle={false}
+          numberOfPieces={350}
+          gravity={0.15}
+          colors={["#f97316", "#22c55e", "#3b82f6", "#eab308", "#ec4899"]}
+          className="pointer-events-none fixed top-0 left-0 z-50"
+        />
+      )}
+
+      {/* 1. 頂部導航 (Sticky Header) */}
+      <header className="sticky top-0 z-40 border-b border-gray-200 bg-white/90 shadow-sm backdrop-blur-md">
+        {/* 回歸 max-w-5xl 保持聚焦感 */}
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6">
+          <div className="flex items-center gap-2">
+            <div className="rounded-lg bg-orange-500 p-1.5 text-white">
+              <Utensils size={18} />
+            </div>
+            <span className="text-lg font-bold tracking-tight text-gray-900">
+              TeamOrder
+            </span>
+          </div>
+
+          {/* 營業狀態顯示 */}
+          <div
+            className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-medium ${
               isOpenStatus
-                ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
-                : "bg-gray-100 text-gray-500 hover:bg-gray-200"
+                ? "bg-emerald-100 text-emerald-700"
+                : "bg-gray-100 text-gray-500"
             }`}
           >
             {isOpenStatus ? (
@@ -195,91 +500,201 @@ export default function TeamOrderPage() {
               </>
             ) : (
               <>
-                <span className="h-2 w-2 rounded-full bg-gray-400" /> 已截止
+                <span className="h-2 w-2 rounded-full bg-gray-400" />{" "}
+                {settings.maintenanceMode ? "維護中" : "已截止"}
               </>
             )}
-          </button>
+          </div>
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-5xl grid-cols-1 gap-8 px-4 py-6 lg:grid-cols-3">
-        {/* 左側：主要內容區 (Menu) */}
-        <div className="space-y-6 lg:col-span-2">
-          {/* 公告欄 (Announcement) */}
-          <div className="flex items-start gap-3 rounded-r-lg border-l-4 border-amber-500 bg-amber-50 p-4 shadow-sm">
-            <Megaphone className="mt-0.5 shrink-0 text-amber-500" size={20} />
-            <div>
-              <h3 className="text-sm font-bold text-amber-800">今日公告</h3>
-              <p className="mt-1 text-sm text-amber-700">
-                老闆心情好！今日訂單滿 $1000 免運費，大家盡量點！截止時間
-                12:00。
-              </p>
-            </div>
-          </div>
+      {/* 2. 團購資訊 Hero Section */}
+      {/* 這裡也回歸 max-w-5xl，並加上 my-6 讓它獨立出來，更有層次 */}
+      <div className="mx-auto my-6 max-w-5xl px-4 sm:px-6">
+        <div className="relative overflow-hidden rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+          {/* 背景裝飾 */}
+          <div className="absolute top-0 right-0 h-64 w-64 translate-x-1/3 -translate-y-1/2 rounded-full bg-orange-50 opacity-50 blur-3xl" />
 
-          {/* 菜單標題 */}
-          <div className="flex items-center justify-between">
-            <h2 className="text-2xl font-bold text-gray-900">美味菜單</h2>
+          <div className="relative z-10 flex flex-col justify-between gap-6 md:flex-row md:items-center">
+            {/* 左側：店名與團主 */}
+            <div className="space-y-3">
+              <div>
+                <span className="mb-2 inline-block rounded bg-orange-100 px-2 py-1 text-xs font-bold text-orange-700">
+                  {isOpenStatus ? "正在團購" : "已截止"}
+                </span>
+                <h1 className="text-3xl leading-tight font-extrabold tracking-tight text-gray-900">
+                  {settings.storeName}
+                </h1>
+              </div>
+
+              {/* 團主資訊 */}
+              <div className="flex flex-wrap items-center gap-3 text-sm text-gray-600">
+                <div className="flex items-center gap-1.5 rounded-lg border border-gray-100 bg-gray-50 px-3 py-1.5">
+                  <User size={16} className="text-blue-500" />
+                  <span className="font-medium text-gray-900">
+                    團主：{settings.hostName}
+                  </span>
+                </div>
+                {settings.hostPhone && (
+                  <button
+                    onClick={() => {
+                      navigator.clipboard.writeText(settings.hostPhone);
+                      alert("已複製電話號碼！");
+                    }}
+                    className="flex items-center gap-1.5 text-gray-500 transition-colors hover:text-blue-600"
+                    title="點擊複製"
+                  >
+                    <Copy size={14} />
+                    <span>{settings.hostPhone}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* 右側：截止時間 */}
+            {settings?.deadline && (
+              <div className="flex min-w-[200px] flex-col items-start rounded-xl border border-red-100 bg-red-50/50 p-4 md:items-end">
+                <div className="mb-1 flex items-center gap-2">
+                  <Clock size={18} className="text-red-500" />
+                  <span className="text-sm font-bold text-red-800">
+                    截止時間
+                  </span>
+                </div>
+                <div className="font-mono text-2xl font-bold text-gray-900">
+                  {settings?.deadline}
+                </div>
+                {isOpenStatus && remainingTime && (
+                  <p className="mt-1 flex items-center gap-2 text-xs font-medium text-red-600">
+                    <span className="relative flex h-2 w-2">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75"></span>
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-red-500"></span>
+                    </span>
+                    {remainingTime}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content Area */}
+      {/* 回歸 max-w-5xl 與 2:1 的欄位比例 (grid-cols-3) */}
+      <main className="mx-auto grid max-w-5xl grid-cols-1 gap-8 px-4 pb-10 sm:px-6 lg:grid-cols-3">
+        {/* 左側：主要內容區 (Menu) - 佔據 2/3 */}
+        <div className="space-y-6 lg:col-span-2">
+          {/* 公告欄 (Announcement) - ✨ 極簡化設計 ✨ */}
+          {/* 把原本大塊的黃色區域改成細緻的 Alert 條，增加高級感 */}
+          {settings.announcement && (
+            <div className="flex items-center gap-3 rounded-lg border border-orange-100 bg-orange-50 px-4 py-3 text-sm text-orange-800 shadow-sm">
+              <Megaphone className="shrink-0 text-orange-500" size={18} />
+              <span className="font-medium">今日公告：</span>
+              <span className="truncate">{settings.announcement}</span>
+            </div>
+          )}
+
+          {/* 菜單標題與分類 */}
+          <div className="flex items-center justify-between border-b border-gray-100 pb-2">
+            <h2 className="text-xl font-bold text-gray-900">美味菜單</h2>
             <span className="text-sm text-gray-500">
-              共 {MOCK_MENU.length} 道料理
+              共 {data.menu.length} 道料理
             </span>
           </div>
 
           {/* 菜單列表 Grid */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {MOCK_MENU.map((item) => (
-              <div
-                key={item.id}
-                onClick={() => handleOpenModal(item)}
-                className={`group relative cursor-pointer overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm transition-all hover:shadow-lg ${!isOpenStatus && "cursor-not-allowed opacity-60 grayscale"}`}
-              >
-                {/* 圖片區域 (處理無圖片狀況) */}
-                <div className="relative aspect-[16/9] w-full overflow-hidden bg-gray-100">
-                  {item.img ? (
-                    <img
-                      src={item.img}
-                      alt={item.name}
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center text-gray-300">
-                      <Utensils size={40} />
-                    </div>
-                  )}
-                  {item.tag && (
-                    <span className="absolute top-2 left-2 rounded-md bg-black/70 px-2 py-1 text-xs font-medium text-white backdrop-blur-sm">
-                      {item.tag}
-                    </span>
-                  )}
-                </div>
+          {/* 在 5xl 寬度下，使用 grid-cols-2 剛好，不會太擁擠也不會太空 */}
+          {Object.entries(menuByCategory).map(([category, items]) => (
+            <section key={category}>
+              <h3 className="mb-3 text-lg font-semibold text-gray-700">
+                {category}
+              </h3>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {items.map((item) => (
+                  <div
+                    key={item.id}
+                    onClick={() => handleOpenModal(item)}
+                    className={`group relative cursor-pointer overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm transition-all hover:-translate-y-1 hover:shadow-md ${!isOpenStatus && "cursor-not-allowed opacity-60 grayscale"}`}
+                  >
+                    {/* 圖片區域 */}
+                    <div className="relative aspect-[4/3] w-full overflow-hidden bg-gray-100">
+                      {item.imageUrl ? (
+                        <Image
+                          src={item.imageUrl}
+                          alt={item.name}
+                          fill
+                          sizes="(max-width: 768px) 100vw, 50vw"
+                          className="object-cover transition-transform duration-500 group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-gray-300">
+                          <Utensils size={32} />
+                        </div>
+                      )}
+                      {item.note && (
+                        <span className="absolute top-2 left-2 rounded-md bg-black/70 px-2 py-1 text-xs font-medium text-white backdrop-blur-sm">
+                          {item.note}
+                        </span>
+                      )}
 
-                {/* 內容區域 */}
-                <div className="p-4">
-                  <div className="mb-2 flex items-start justify-between">
-                    <h3 className="line-clamp-1 font-bold text-gray-900 transition-colors group-hover:text-orange-600">
-                      {item.name}
-                    </h3>
-                    <span className="font-bold text-emerald-600">
-                      ${item.price}
-                    </span>
+                      {/* Hover 時顯示的快速按鈕 (Desktop) */}
+                      <div className="absolute right-2 bottom-2 translate-y-full opacity-0 transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100">
+                        <span className="flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-gray-900 shadow-lg">
+                          <Plus size={14} className="text-orange-500" /> 點餐
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* 內容區域 - 精簡高度 */}
+                    <div className="p-3">
+                      <div className="flex items-start justify-between">
+                        <h3 className="line-clamp-1 font-bold text-gray-900">
+                          {item.name}
+                        </h3>
+                        <span className="font-bold text-emerald-600">
+                          ${item.price}
+                        </span>
+                      </div>
+                      {/* 手機版或是無圖片時顯示的點餐文字，如果想要更簡潔可以隱藏這行，靠圖片hover */}
+                      {/* <div className="mt-2 text-right">
+                         <span className="text-xs font-medium text-orange-500 group-hover:underline">點擊選擇</span>
+                      </div> */}
+                    </div>
                   </div>
-                  <div className="flex items-center justify-end">
-                    <button className="flex items-center gap-1 text-sm font-medium text-orange-500 group-hover:underline">
-                      <Plus size={16} /> 點餐
-                    </button>
-                  </div>
-                </div>
+                ))}
               </div>
-            ))}
-          </div>
+            </section>
+          ))}
+
+          {/* 空菜單狀態 */}
+          {Object.keys(menuByCategory).length === 0 && (
+            <div className="rounded-xl bg-white p-8 text-center shadow-sm">
+              <Utensils size={40} className="mx-auto mb-2 text-gray-300" />
+              <p className="text-gray-500">目前沒有可供應的餐點</p>
+            </div>
+          )}
         </div>
 
-        {/* 右側：側邊欄 (Sidebar - Stats & Orders) */}
-        <aside className="space-y-6 lg:col-span-1">
+        {/* 右側：側邊欄 (Sidebar) - 佔據 1/3 */}
+        <aside className="space-y-4 lg:col-span-1">
+          {/* Note: 將 space-y-6 改為 space-y-4，讓側邊欄更緊湊 */}
+
           {/* 1. 湊單進度條 (Sticky on Desktop) */}
-          <div className="sticky top-24 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+          <div
+            className={`sticky top-20 z-10 rounded-2xl border bg-white p-5 shadow-sm transition-all duration-300 ${
+              shouldAnimateCelebrate
+                ? "animate-celebrate border-emerald-200"
+                : isGoalReached
+                  ? "border-emerald-200"
+                  : "border-gray-100"
+            }`}
+          >
             <h3 className="mb-4 flex items-center gap-2 font-bold text-gray-900">
-              <ShoppingBag size={20} className="text-orange-500" />
+              <ShoppingBag
+                size={20}
+                className={
+                  isGoalReached ? "text-emerald-500" : "text-orange-500"
+                }
+              />
               湊單進度
             </h3>
 
@@ -289,15 +704,19 @@ export default function TeamOrderPage() {
                 ${currentTotal}
               </span>
               <span className="mb-1 text-sm text-gray-500">
-                目標 ${FREE_SHIPPING_THRESHOLD}
+                目標 ${threshold}
               </span>
             </div>
 
             {/* 進度條本體 */}
             <div className="mb-3 h-3 w-full overflow-hidden rounded-full bg-gray-100">
               <div
-                className={`h-full rounded-full transition-all duration-700 ease-out ${
-                  remainingAmount === 0 ? "bg-emerald-500" : "bg-orange-500"
+                className={`h-full rounded-full transition-[width] duration-1000 ease-[cubic-bezier(0.4,0,0.2,1)] ${
+                  shouldAnimateCelebrate
+                    ? "animate-bounce-once bg-emerald-500"
+                    : isGoalReached
+                      ? "bg-emerald-500"
+                      : "bg-orange-500"
                 }`}
                 style={{ width: `${progressPercent}%` }}
               />
@@ -315,67 +734,141 @@ export default function TeamOrderPage() {
             ) : (
               <div className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-600">
                 <CheckCircle2 size={16} />
-                <span>太棒了！已達免運門檻 🎉</span>
+                <span>太棒了！已達成單門檻 🎉</span>
               </div>
             )}
           </div>
 
-          {/* 2. 訂單牆 (Social Wall) */}
+          {/* 2. 我的訂單 (My Order Card) */}
+          {(() => {
+            const myOrders = orders.filter((o) => o.deviceId === deviceId);
+
+            if (myOrders.length === 0) {
+              // 精簡版 Empty State
+              return null;
+              // 或者保留原本的提示，但樣式做小一點
+            }
+
+            return (
+              <div className="overflow-hidden rounded-2xl border-2 border-orange-100 bg-white shadow-sm">
+                {/* 標題區 */}
+                <div className="flex items-center justify-between border-b border-gray-100 bg-orange-50/30 px-4 py-3">
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-gray-800">
+                    <User size={16} className="text-orange-500" />
+                    我的餐點 ({myOrders.length})
+                  </h3>
+                  <span className="text-sm font-bold text-emerald-600">
+                    ${myOrders.reduce((sum, o) => sum + o.totalPrice, 0)}
+                  </span>
+                </div>
+
+                <div className="divide-y divide-gray-50">
+                  {myOrders.map((myOrder) => (
+                    <div
+                      key={myOrder.id}
+                      className="group p-3 transition-colors hover:bg-orange-50/50"
+                    >
+                      <div className="flex items-start justify-between">
+                        <div className="text-sm font-medium text-gray-900">
+                          {myOrder.itemName}
+                          {myOrder.quantity > 1 && (
+                            <span className="ml-1 rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500">
+                              x{myOrder.quantity}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-sm font-bold text-gray-900">
+                          ${myOrder.totalPrice}
+                        </div>
+                      </div>
+
+                      <div className="mt-1 flex items-end justify-between">
+                        <div className="max-w-[120px] truncate text-xs text-gray-500">
+                          {myOrder.note || "無備註"}
+                        </div>
+
+                        {/* 操作按鈕組 */}
+                        {isOpenStatus ? (
+                          <div className="flex gap-2 opacity-0 transition-opacity group-hover:opacity-100">
+                            <button
+                              onClick={() => handleEditOrder(myOrder)}
+                              className="text-gray-400 transition-colors hover:text-orange-600"
+                              title="修改"
+                            >
+                              <Pencil size={14} />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteOrder(myOrder)}
+                              className="text-gray-400 transition-colors hover:text-red-500"
+                              title="刪除"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* 3. 訂單牆 (Social Wall) */}
           <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
             <div className="border-b border-gray-100 bg-gray-50/50 p-4">
-              <h3 className="font-bold text-gray-900">大家點了什麼</h3>
-              <p className="text-xs text-gray-500">點擊右側按鈕快速跟單</p>
+              <h3 className="text-sm font-bold text-gray-900">大家點了什麼</h3>
             </div>
 
-            <div className="max-h-[400px] divide-y divide-gray-50 overflow-y-auto">
-              {orders.map((order) => (
-                <div
-                  key={order.id}
-                  className="group flex items-center justify-between p-4 transition-colors hover:bg-gray-50"
-                >
-                  <div className="min-w-0 flex-1 pr-4">
-                    <div className="mb-1 flex items-center gap-2">
-                      <span className="text-sm font-bold text-gray-800">
-                        {order.name}
-                      </span>
-                      <span className="font-mono text-xs text-gray-400">
-                        {new Date(order.id).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
-                    </div>
-                    <div className="truncate text-sm text-gray-600">
-                      {order.itemName}
-                    </div>
-                    {order.note && (
-                      <div className="mt-0.5 text-xs text-gray-400">
-                        備註: {order.note}
+            <div className="max-h-[300px] divide-y divide-gray-50 overflow-y-auto">
+              {orders
+                .filter((order) => order.deviceId !== deviceId) // 過濾掉自己的訂單
+                .map((order) => {
+                  return (
+                    <div
+                      key={order.id}
+                      className="flex items-center justify-between p-3 transition-colors hover:bg-gray-50"
+                    >
+                      <div className="min-w-0 flex-1 pr-3">
+                        <div className="mb-0.5 flex items-center gap-2">
+                          <span className="text-sm font-bold text-gray-700">
+                            {order.userName}
+                          </span>
+                          {/* 時間顯示可選，為保持簡潔可隱藏或只顯示小時分鐘 */}
+                        </div>
+                        <div className="truncate text-xs text-gray-600">
+                          {order.itemName}
+                          {order.quantity > 1 && (
+                            <span className="text-gray-400">
+                              {" "}
+                              x{order.quantity}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    )}
-                  </div>
 
-                  <div className="flex flex-col items-end gap-2">
-                    <span className="text-sm font-medium text-gray-900">
-                      ${order.price}
-                    </span>
-                    {/* +1 跟單按鈕 */}
-                    {isOpenStatus && (
-                      <button
-                        onClick={() => handlePlusOne(order)}
-                        className="flex items-center gap-1 rounded bg-orange-100 px-2 py-1 text-xs font-bold text-orange-600 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-orange-500 hover:text-white"
-                        title="跟單 +1"
-                      >
-                        <ThumbsUp size={10} /> +1
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
+                      <div className="flex flex-col items-end gap-1">
+                        <span className="text-sm font-medium text-gray-900">
+                          ${order.totalPrice}
+                        </span>
+                        {/* +1 跟單按鈕 (精簡版) */}
+                        {isOpenStatus && (
+                          <button
+                            onClick={() => handlePlusOne(order)}
+                            className="text-xs font-bold text-orange-500 hover:text-orange-600"
+                            title="跟單 +1"
+                          >
+                            +1
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
 
-              {orders.length === 0 && (
-                <div className="p-8 text-center text-sm text-gray-400">
-                  目前還沒人點餐，搶頭香！
+              {orders.filter((o) => o.deviceId !== deviceId).length === 0 && (
+                <div className="p-6 text-center text-xs text-gray-400">
+                  尚無其他訂單
                 </div>
               )}
             </div>
@@ -389,43 +882,58 @@ export default function TeamOrderPage() {
           {/* 背景遮罩 */}
           <div
             className="absolute inset-0 bg-gray-900/40 backdrop-blur-sm transition-opacity"
-            onClick={() => setIsModalOpen(false)}
+            onClick={() => {
+              setIsModalOpen(false);
+              setEditingOrder(null);
+            }}
           />
 
           {/* 彈窗本體 */}
-          <div className="animate-in fade-in zoom-in-95 relative z-10 w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl duration-200">
+          <div className="animate-in zoom-in-95 fade-in relative z-10 w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl duration-200">
             {/* Close Button */}
             <button
-              onClick={() => setIsModalOpen(false)}
-              className="absolute top-3 right-3 rounded-full p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
+              onClick={() => {
+                setIsModalOpen(false);
+                setEditingOrder(null);
+              }}
+              className="absolute top-3 right-3 z-20 rounded-full bg-white/50 p-2 text-gray-400 backdrop-blur-sm transition-colors hover:bg-gray-100 hover:text-gray-600"
             >
               <X size={20} />
             </button>
 
             {/* Header Image */}
-            <div className="relative h-32 overflow-hidden bg-gray-100">
-              {selectedItem.img && (
-                <img
-                  src={selectedItem.img}
-                  alt=""
-                  className="h-full w-full object-cover opacity-90"
+            <div className="relative h-40 overflow-hidden bg-gray-100">
+              {selectedItem.imageUrl && (
+                <Image
+                  src={selectedItem.imageUrl}
+                  alt={selectedItem.name}
+                  fill
+                  className="object-cover opacity-90"
                 />
               )}
-              <div className="absolute inset-0 bg-gradient-to-t from-white to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-t from-white via-transparent to-transparent opacity-80" />
             </div>
 
             {/* Content */}
-            <form onSubmit={handleSubmit} className="p-6 pt-2">
-              <div className="mb-6">
+            <form
+              onSubmit={handleSubmit}
+              className="relative z-10 -mt-10 rounded-t-3xl border-t border-gray-100 bg-white p-6"
+            >
+              <div className="mb-6 text-center">
+                {editingOrder && (
+                  <span className="mb-2 inline-block rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-600">
+                    修改訂單
+                  </span>
+                )}
                 <h2 className="mb-1 text-2xl font-bold text-gray-900">
                   {selectedItem.name}
                 </h2>
-                <p className="text-lg font-bold text-emerald-600">
+                <p className="text-xl font-bold text-emerald-600">
                   ${selectedItem.price}
                 </p>
               </div>
 
-              <div className="space-y-4">
+              <div className="space-y-5">
                 {/* 姓名輸入 (Identity) */}
                 <div>
                   <label className="mb-1 block text-sm font-medium text-gray-700">
@@ -445,11 +953,34 @@ export default function TeamOrderPage() {
                       className="w-full rounded-lg border border-gray-200 bg-gray-50 py-2 pr-4 pl-10 transition-all outline-none focus:border-transparent focus:ring-2 focus:ring-orange-500"
                     />
                   </div>
-                  {userName && (
-                    <p className="mt-1 ml-1 text-xs text-gray-400">
-                      * 系統已記住您的名字，下次不用重填
-                    </p>
-                  )}
+                </div>
+
+                {/* 數量選擇 */}
+                <div className="flex items-center justify-between">
+                  <label className="block text-sm font-medium text-gray-700">
+                    數量
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setFormQuantity((q) => Math.max(1, q - 1))}
+                      className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 text-gray-600 transition-transform hover:bg-gray-100 active:scale-95"
+                    >
+                      -
+                    </button>
+                    <span className="w-8 text-center text-lg font-semibold">
+                      {formQuantity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormQuantity((q) => Math.min(99, q + 1))
+                      }
+                      className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 text-gray-600 transition-transform hover:bg-gray-100 active:scale-95"
+                    >
+                      +
+                    </button>
+                  </div>
                 </div>
 
                 {/* 備註輸入 (Customization) */}
@@ -461,11 +992,11 @@ export default function TeamOrderPage() {
                     type="text"
                     value={formNote}
                     onChange={(e) => setFormNote(e.target.value)}
-                    placeholder="例如：不要蔥、微辣、飯少"
+                    placeholder="例如：不要蔥、微辣"
                     className="w-full rounded-lg border border-gray-200 bg-gray-50 px-4 py-2 transition-all outline-none focus:border-transparent focus:ring-2 focus:ring-orange-500"
                   />
                   {/* 常用標籤 (Quick Tags) */}
-                  <div className="mt-2 flex gap-2">
+                  <div className="mt-2 flex flex-wrap gap-2">
                     {["不要蔥", "小辣", "飯一半"].map((tag) => (
                       <button
                         key={tag}
@@ -475,7 +1006,7 @@ export default function TeamOrderPage() {
                             prev ? `${prev}, ${tag}` : tag,
                           )
                         }
-                        className="rounded-full bg-gray-100 px-2 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-200"
+                        className="rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-200"
                       >
                         + {tag}
                       </button>
@@ -491,21 +1022,39 @@ export default function TeamOrderPage() {
                 className={`mt-8 flex w-full transform items-center justify-center gap-2 rounded-xl py-3 text-lg font-bold shadow-lg transition-all active:scale-95 ${
                   isSubmitting
                     ? "cursor-not-allowed bg-gray-300 text-gray-500 shadow-none"
-                    : "bg-orange-500 text-white shadow-orange-200 hover:bg-orange-600 hover:shadow-orange-300"
+                    : editingOrder
+                      ? "bg-blue-500 text-white shadow-blue-200 hover:bg-blue-600 hover:shadow-blue-300"
+                      : "bg-orange-500 text-white shadow-orange-200 hover:bg-orange-600 hover:shadow-orange-300"
                 }`}
               >
                 {isSubmitting ? (
                   <>
                     <Clock size={20} className="animate-spin" /> 處理中...
                   </>
+                ) : editingOrder ? (
+                  <>確認修改 - ${selectedItem.price * formQuantity}</>
                 ) : (
-                  <>送出訂單 - ${selectedItem.price}</>
+                  <>送出訂單 - ${selectedItem.price * formQuantity}</>
                 )}
               </button>
             </form>
           </div>
         </div>
       )}
+
+      {/* Toast 通知容器 */}
+      <ToastContainer
+        position="top-center"
+        autoClose={2500}
+        hideProgressBar={false}
+        newestOnTop
+        closeOnClick
+        rtl={false}
+        pauseOnFocusLoss={false}
+        draggable
+        pauseOnHover
+        theme="light"
+      />
     </div>
   );
 }

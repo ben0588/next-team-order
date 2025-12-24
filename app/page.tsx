@@ -416,9 +416,9 @@ export default function TeamOrderPage() {
             <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-orange-100">
               <Lock size={32} className="text-orange-500" />
             </div>
-            <h1 className="text-2xl font-bold text-gray-900">私人團購</h1>
+            <h1 className="text-2xl font-bold text-gray-900">專屬團購</h1>
             <p className="mt-2 text-sm text-gray-500">
-              請輸入存取密碼以查看菜單
+              請輸入通行碼，一起參與點餐！
             </p>
           </div>
 
@@ -429,7 +429,7 @@ export default function TeamOrderPage() {
                 value={accessCodeInput}
                 onChange={(e) => setAccessCodeInput(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleVerifyAccessCode()}
-                placeholder="請輸入密碼"
+                placeholder="請輸入通行碼"
                 className="w-full rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-center text-lg tracking-widest outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500"
                 autoFocus
               />
@@ -444,12 +444,12 @@ export default function TeamOrderPage() {
               onClick={handleVerifyAccessCode}
               className="w-full rounded-lg bg-orange-500 py-3 font-bold text-white transition-colors hover:bg-orange-600"
             >
-              進入團購
+              解鎖並點餐
             </button>
           </div>
 
           <p className="mt-6 text-center text-xs text-gray-400">
-            如忘記密碼，請聯繫團主取得
+            不知道通行碼？請轉身問一下團主喔！
           </p>
         </div>
       </div>

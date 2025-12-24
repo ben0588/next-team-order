@@ -259,6 +259,7 @@ export default function TeamOrderPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             device_id: deviceId,
+            user_name: userName,
             quantity: formQuantity,
             note: formNote,
           }),
@@ -396,7 +397,7 @@ export default function TeamOrderPage() {
           <p className="mt-1 text-sm text-gray-500">請稍後再試</p>
           <button
             onClick={() => mutate()}
-            className="mt-4 rounded-lg bg-orange-500 px-4 py-2 text-sm font-medium text-white hover:bg-orange-600"
+            className="mt-4 cursor-pointer rounded-lg bg-orange-500 px-4 py-2 text-sm font-medium text-white hover:bg-orange-600"
           >
             重新載入
           </button>
@@ -442,7 +443,7 @@ export default function TeamOrderPage() {
 
             <button
               onClick={handleVerifyAccessCode}
-              className="w-full rounded-lg bg-orange-500 py-3 font-bold text-white transition-colors hover:bg-orange-600"
+              className="w-full cursor-pointer rounded-lg bg-orange-500 py-3 font-bold text-white transition-colors hover:bg-orange-600"
             >
               解鎖並點餐
             </button>
@@ -541,7 +542,7 @@ export default function TeamOrderPage() {
                       navigator.clipboard.writeText(settings.hostPhone);
                       alert("已複製電話號碼！");
                     }}
-                    className="flex items-center gap-1.5 text-gray-500 transition-colors hover:text-blue-600"
+                    className="flex cursor-pointer items-center gap-1.5 text-gray-500 transition-colors hover:text-blue-600"
                     title="點擊複製"
                   >
                     <Copy size={14} />
@@ -769,11 +770,16 @@ export default function TeamOrderPage() {
                       className="group p-3 transition-colors hover:bg-orange-50/50"
                     >
                       <div className="flex items-start justify-between">
-                        <div className="text-sm font-medium text-gray-900">
+                        <div className="flex items-center gap-2 text-sm font-medium text-gray-900">
                           {myOrder.itemName}
                           {myOrder.quantity > 1 && (
-                            <span className="ml-1 rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500">
+                            <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500">
                               x{myOrder.quantity}
+                            </span>
+                          )}
+                          {myOrder.isPaid && (
+                            <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-bold text-emerald-700">
+                              已付款
                             </span>
                           )}
                         </div>
@@ -792,14 +798,14 @@ export default function TeamOrderPage() {
                           <div className="flex gap-2 opacity-0 transition-opacity group-hover:opacity-100">
                             <button
                               onClick={() => handleEditOrder(myOrder)}
-                              className="text-gray-400 transition-colors hover:text-orange-600"
+                              className="cursor-pointer text-gray-400 transition-colors hover:text-orange-600"
                               title="修改"
                             >
                               <Pencil size={14} />
                             </button>
                             <button
                               onClick={() => handleDeleteOrder(myOrder)}
-                              className="text-gray-400 transition-colors hover:text-red-500"
+                              className="cursor-pointer text-gray-400 transition-colors hover:text-red-500"
                               title="刪除"
                             >
                               <Trash2 size={14} />
@@ -834,7 +840,11 @@ export default function TeamOrderPage() {
                           <span className="text-sm font-bold text-gray-700">
                             {order.userName}
                           </span>
-                          {/* 時間顯示可選，為保持簡潔可隱藏或只顯示小時分鐘 */}
+                          {order.isPaid && (
+                            <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-bold text-emerald-700">
+                              已付款
+                            </span>
+                          )}
                         </div>
                         <div className="truncate text-xs text-gray-600">
                           {order.itemName}
@@ -855,7 +865,7 @@ export default function TeamOrderPage() {
                         {isOpenStatus && (
                           <button
                             onClick={() => handlePlusOne(order)}
-                            className="text-xs font-bold text-orange-500 hover:text-orange-600"
+                            className="cursor-pointer text-xs font-bold text-orange-500 hover:text-orange-600"
                             title="跟單 +1"
                           >
                             +1
@@ -881,7 +891,7 @@ export default function TeamOrderPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           {/* 背景遮罩 */}
           <div
-            className="absolute inset-0 bg-gray-900/40 backdrop-blur-sm transition-opacity"
+            className="absolute inset-0 cursor-pointer bg-gray-900/40 backdrop-blur-sm transition-opacity"
             onClick={() => {
               setIsModalOpen(false);
               setEditingOrder(null);
@@ -896,7 +906,7 @@ export default function TeamOrderPage() {
                 setIsModalOpen(false);
                 setEditingOrder(null);
               }}
-              className="absolute top-3 right-3 z-20 rounded-full bg-white/50 p-2 text-gray-400 backdrop-blur-sm transition-colors hover:bg-gray-100 hover:text-gray-600"
+              className="absolute top-3 right-3 z-20 cursor-pointer rounded-full bg-white/50 p-2 text-gray-400 backdrop-blur-sm transition-colors hover:bg-gray-100 hover:text-gray-600"
             >
               <X size={20} />
             </button>
@@ -964,7 +974,7 @@ export default function TeamOrderPage() {
                     <button
                       type="button"
                       onClick={() => setFormQuantity((q) => Math.max(1, q - 1))}
-                      className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 text-gray-600 transition-transform hover:bg-gray-100 active:scale-95"
+                      className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-gray-200 text-gray-600 transition-transform hover:bg-gray-100 active:scale-95"
                     >
                       -
                     </button>
@@ -976,7 +986,7 @@ export default function TeamOrderPage() {
                       onClick={() =>
                         setFormQuantity((q) => Math.min(99, q + 1))
                       }
-                      className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 text-gray-600 transition-transform hover:bg-gray-100 active:scale-95"
+                      className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-gray-200 text-gray-600 transition-transform hover:bg-gray-100 active:scale-95"
                     >
                       +
                     </button>
@@ -1006,7 +1016,7 @@ export default function TeamOrderPage() {
                             prev ? `${prev}, ${tag}` : tag,
                           )
                         }
-                        className="rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-200"
+                        className="cursor-pointer rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-200"
                       >
                         + {tag}
                       </button>
@@ -1023,8 +1033,8 @@ export default function TeamOrderPage() {
                   isSubmitting
                     ? "cursor-not-allowed bg-gray-300 text-gray-500 shadow-none"
                     : editingOrder
-                      ? "bg-blue-500 text-white shadow-blue-200 hover:bg-blue-600 hover:shadow-blue-300"
-                      : "bg-orange-500 text-white shadow-orange-200 hover:bg-orange-600 hover:shadow-orange-300"
+                      ? "cursor-pointer bg-blue-500 text-white shadow-blue-200 hover:bg-blue-600 hover:shadow-blue-300"
+                      : "cursor-pointer bg-orange-500 text-white shadow-orange-200 hover:bg-orange-600 hover:shadow-orange-300"
                 }`}
               >
                 {isSubmitting ? (

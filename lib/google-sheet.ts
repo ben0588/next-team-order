@@ -345,7 +345,12 @@ class GoogleSheetService {
   public async updateOrder(
     orderId: string,
     deviceId: string,
-    updateData: { quantity?: number; note?: string; itemId?: string },
+    updateData: {
+      user_name?: string;
+      quantity?: number;
+      note?: string;
+      itemId?: string;
+    },
   ): Promise<Order | null> {
     const doc = await this.getDoc();
     const sheet = doc.sheetsByTitle["Orders"];
@@ -365,6 +370,9 @@ class GoogleSheetService {
     }
 
     // 更新欄位
+    if (updateData.user_name !== undefined) {
+      row.set("user_name", updateData.user_name);
+    }
     if (updateData.quantity !== undefined) {
       const price =
         Number(row.get("total_price")) / Number(row.get("quantity"));

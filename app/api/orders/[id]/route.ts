@@ -13,7 +13,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   try {
     const { id: orderId } = await context.params;
     const body = await request.json();
-    const { device_id, quantity, note } = body;
+    const { device_id, user_name, quantity, note } = body;
 
     if (!device_id) {
       return NextResponse.json(
@@ -35,7 +35,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const updatedOrder = await googleSheetService.updateOrder(
       orderId,
       device_id,
-      { quantity, note },
+      { user_name, quantity, note },
     );
 
     if (!updatedOrder) {

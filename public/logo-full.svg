@@ -1,0 +1,15 @@
+<svg width="160" height="32" viewBox="0 0 160 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Icon 部分 -->
+  <rect width="32" height="32" rx="6" fill="#F97316"/>
+  <g transform="translate(8, 8)">
+    <path d="M5 2v8a1 1 0 0 0 2 0V2" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M5 2v2" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M7 2v2" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M6 10v4" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M11 2v12" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M11 2c1.1 0 2 .9 2 2v3c0 1.1-.9 2-2 2" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  
+  <!-- TeamOrder 文字 -->
+  <text x="44" y="22" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" fill="#111827" letter-spacing="-0.5">TeamOrder</text>
+</svg>

@@ -10,10 +10,13 @@ export interface Settings {
   deliveryThreshold: number;
   announcement: string;
   deadline: string;
+  dateCreate: string; // 開單日期，例如 "2026/03/02"
   status: boolean; // true = 開放點餐, false = 已截止
   maintenanceMode: boolean; // true = 維護中
   maintenanceEndTime: string; // 預計網站維護完成時間
-  isOpen: boolean; // 計算屬性：status && !maintenanceMode
+  isOpen: boolean; // 計算屬性：status && !maintenanceMode && !isExpired
+  isExpired: boolean; // 計算屬性：日期+截止時間已過
+  isTodayOrderDay: boolean; // 計算屬性：今天是否為開單日
   accessCode: string; // Pin Code 用於私人社團鎖
 }
 
@@ -22,6 +25,7 @@ export interface MenuItem {
   name: string;
   description: string; // 產品描述，例如 "微辣", "含花生", "素食"
   price: number;
+  alacartePrice: number; // 單點價格，0 表示不提供單點
   imageUrl: string;
   category: string;
   note: string; // 標籤，例如 "推薦", "熱銷"
@@ -136,8 +140,18 @@ class GoogleSheetService {
       const maintenanceMode =
         settingsMap["maintenance_mode"]?.toLowerCase() === "true";
 
-      // 計算是否開放點餐
-      const isOpen = status && !maintenanceMode;
+      const dateCreate = settingsMap["date_create"] || "";
+      const deadline = settingsMap["deadline"] || "";
+
+      // 計算今天是否為開單日 & 是否已過截止時間
+      const { isTodayOrderDay, isExpired } = this.checkDeadlineStatus(
+        dateCreate,
+        deadline,
+      );
+
+      // 計算是否開放點餐（含日期、截止時間判斷）
+      const isOpen =
+        status && !maintenanceMode && isTodayOrderDay && !isExpired;
 
       return {
         storeName: settingsMap["store_name"] || "TeamOrder",
@@ -145,17 +159,89 @@ class GoogleSheetService {
         hostPhone: settingsMap["host_phone"] || "",
         deliveryThreshold: Number(settingsMap["delivery_threshold"]) || 500,
         announcement: settingsMap["announcement"] || "",
-        deadline: settingsMap["deadline"] || "",
+        deadline,
+        dateCreate,
         status,
         maintenanceMode,
         maintenanceEndTime: settingsMap["maintenance_end_time"] || "",
         isOpen,
+        isExpired,
+        isTodayOrderDay,
         accessCode: settingsMap["access_code"] || "",
       };
     } catch (error) {
       console.error("[GoogleSheet] getSettings 錯誤:", error);
       return this.getDefaultSettings();
     }
+  }
+
+  /**
+   * 檢查截止時間狀態
+   * 支援日期格式：YYYY/MM/DD、MM/DD、YYYY-MM-DD、MM-DD
+   * @returns isTodayOrderDay: 今天是否為開單日, isExpired: 是否已過截止時間
+   */
+  private checkDeadlineStatus(
+    dateCreate: string,
+    deadline: string,
+  ): { isTodayOrderDay: boolean; isExpired: boolean } {
+    // 如果沒設定開單日期，不做日期限制（向下相容）
+    if (!dateCreate) {
+      return { isTodayOrderDay: true, isExpired: false };
+    }
+
+    const now = new Date();
+
+    // 統一日期格式為 "/" 分隔進行比較
+    const normalizedDateCreate = dateCreate.trim().replace(/-/g, "/");
+
+    // 解析開單日期（支援 YYYY/MM/DD 和 MM/DD 格式）
+    const parts = normalizedDateCreate.split("/").map(Number);
+    let year: number, month: number, day: number;
+
+    if (parts.length === 3) {
+      [year, month, day] = parts;
+    } else if (parts.length === 2) {
+      // MM/DD 格式，自動補上當前年份
+      year = now.getFullYear();
+      [month, day] = parts;
+    } else {
+      return { isTodayOrderDay: true, isExpired: false };
+    }
+
+    if (isNaN(year) || isNaN(month) || isNaN(day)) {
+      return { isTodayOrderDay: true, isExpired: false };
+    }
+
+    const orderDate = new Date(year, month - 1, day);
+    const todayDate = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+    );
+
+    // 如果開單日已過（不是今天且日期在過去）→ 已過期
+    if (orderDate.getTime() < todayDate.getTime()) {
+      return { isTodayOrderDay: false, isExpired: true };
+    }
+
+    // 如果開單日是未來 → 尚未開放，未過期但不是今天
+    if (orderDate.getTime() > todayDate.getTime()) {
+      return { isTodayOrderDay: false, isExpired: false };
+    }
+
+    // 今天就是開單日，檢查截止時間
+    if (deadline) {
+      const [hours, minutes] = deadline.split(":").map(Number);
+      if (!isNaN(hours) && !isNaN(minutes)) {
+        const deadlineTime = new Date();
+        deadlineTime.setHours(hours, minutes, 0, 0);
+        if (now.getTime() > deadlineTime.getTime()) {
+          return { isTodayOrderDay: true, isExpired: true };
+        }
+      }
+    }
+
+    return { isTodayOrderDay: true, isExpired: false };
   }
 
   /**
@@ -169,10 +255,13 @@ class GoogleSheetService {
       deliveryThreshold: 500,
       announcement: "系統正在載入中，請稍後...",
       deadline: "",
+      dateCreate: "",
       status: false,
       maintenanceMode: true,
       maintenanceEndTime: "",
       isOpen: false,
+      isExpired: false,
+      isTodayOrderDay: false,
       accessCode: "",
     };
   }
@@ -197,6 +286,7 @@ class GoogleSheetService {
         name: row.get("name") || "",
         description: row.get("description") || "",
         price: Number(row.get("price")) || 0,
+        alacartePrice: Number(row.get("alacarte_price")) || 0,
         imageUrl: row.get("image_url") || "",
         category: row.get("category") || "",
         note: row.get("note") || "",

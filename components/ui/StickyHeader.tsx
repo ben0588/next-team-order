@@ -25,8 +25,8 @@ export function StickyHeader({
   // 取得狀態文字
   const getStatusText = () => {
     if (maintenanceMode) return "維護中";
-    if (isOpen) return "開放點餐中";
-    return "已截止";
+    if (isOpen) return "系統正常運行";
+    return "系統異常，請聯繫網站擁有者";
   };
 
   return (

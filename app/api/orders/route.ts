@@ -10,7 +10,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
 
     // 驗證必填欄位
-    const { user_name, item_id, quantity, note, device_id } = body;
+    const { user_name, item_id, quantity, note, device_id, is_alacarte } = body;
 
     if (!user_name || typeof user_name !== "string") {
       return NextResponse.json(
@@ -67,18 +67,29 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 檢查是否已有相同用戶+相同品項的訂單（訂單合併功能）
+    // 決定單價（套餐 vs 單點）
+    const unitPrice =
+      is_alacarte && menuItem.alacartePrice > 0
+        ? menuItem.alacartePrice
+        : menuItem.price;
+    const itemDisplayName =
+      is_alacarte && menuItem.alacartePrice > 0
+        ? `${menuItem.name} (單點)`
+        : menuItem.name;
+
+    // 檢查是否已有相同用戶+相同品項+相同點餐方式的訂單（訂單合併功能）
     const existingOrder = storeData.orders.find(
       (order) =>
         order.userName === user_name &&
         order.itemId === item_id &&
-        order.deviceId === device_id,
+        order.deviceId === device_id &&
+        order.itemName === itemDisplayName,
     );
 
     if (existingOrder) {
       // 合併訂單：更新數量和總價
       const newQuantity = existingOrder.quantity + quantity;
-      const newTotalPrice = menuItem.price * newQuantity;
+      const newTotalPrice = unitPrice * newQuantity;
 
       const updatedOrder = await googleSheetService.updateOrder(
         existingOrder.id,
@@ -114,13 +125,13 @@ export async function POST(request: NextRequest) {
     }
 
     // 計算總價
-    const totalPrice = menuItem.price * quantity;
+    const totalPrice = unitPrice * quantity;
 
     // 新增訂單
     const newOrder = await googleSheetService.addOrder({
       userName: user_name,
       itemId: item_id,
-      itemName: menuItem.name,
+      itemName: itemDisplayName,
       quantity,
       totalPrice,
       note: note || "",
